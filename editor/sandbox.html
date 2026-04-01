@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<script>
+// 샌드박스 코드 실행 환경
+// Manifest V3 CSP 제약을 우회하기 위해 sandboxed iframe에서 실행
+// postMessage로 부모와 통신
+
+(function () {
+  'use strict';
+
+  // 차단할 전역 객체 목록
+  const blockedGlobals = [
+    'fetch', 'XMLHttpRequest', 'WebSocket', 'Worker',
+    'SharedArrayBuffer', 'importScripts', 'chrome',
+  ];
+
+  window.addEventListener('message', function (event) {
+    const { code, input, id } = event.data;
+
+    if (!code) {
+      window.parent.postMessage({ id, stdout: '', stderr: '', error: null }, '*');
+      return;
+    }
+
+    try {
+      const logs = [];
+      const customConsole = {
+        log: function () {
+          var args = Array.prototype.slice.call(arguments);
+          logs.push(args.map(String).join(' '));
+        },
+        warn: function () {
+          var args = Array.prototype.slice.call(arguments);
+          logs.push(args.map(String).join(' '));
+        },
+        error: function () {
+          var args = Array.prototype.slice.call(arguments);
+          logs.push(args.map(String).join(' '));
+        },
+      };
+
+      // 보안: 위험한 전역 객체 차단
+      var wrappedCode = '"use strict";\n';
+      wrappedCode += 'var input = ' + JSON.stringify(input || '') + ';\n';
+      wrappedCode += 'var require = undefined;\n';
+      wrappedCode += 'var process = undefined;\n';
+      wrappedCode += 'var module = undefined;\n';
+      wrappedCode += 'var exports = undefined;\n';
+      wrappedCode += 'var __filename = undefined;\n';
+      wrappedCode += 'var __dirname = undefined;\n';
+      for (var i = 0; i < blockedGlobals.length; i++) {
+        wrappedCode += 'var ' + blockedGlobals[i] + ' = undefined;\n';
+      }
+      wrappedCode += code;
+
+      var fn = new Function('console', wrappedCode);
+      fn(customConsole);
+
+      var stdout = logs.join('\n') + (logs.length > 0 ? '\n' : '');
+      window.parent.postMessage({ id: id, stdout: stdout, stderr: '', error: null }, '*');
+    } catch (err) {
+      window.parent.postMessage({
+        id: id,
+        stdout: '',
+        stderr: '',
+        error: { name: err.name, message: err.message },
+      }, '*');
+    }
+  });
+})();
+</script>
+</body>
+</html>
