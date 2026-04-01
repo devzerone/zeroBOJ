@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>zeroBOJ</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>zeroBOJ</h1>
+      <span class="problem-id" id="problem-id"></span>
+    </div>
+
+    <div class="editor-area">
+      <textarea id="code-editor" placeholder="// JavaScript 코드를 입력하세요&#10;// Ctrl+Enter (또는 Cmd+Enter) 로 실행"></textarea>
+    </div>
+
+    <div class="control-bar">
+      <button class="run-btn" id="run-btn">Run</button>
+      <span class="shortcut-hint">Ctrl+Enter</span>
+    </div>
+
+    <div class="test-cases-area" id="test-cases-area">
+      <div class="empty-state" id="empty-state">
+        <p>백준 문제 페이지에서 예제를 불러오거나,<br>테스트 케이스를 직접 추가할 수 있습니다.</p>
+        <button class="add-btn" id="add-test-case-btn">+ 테스트 케이스 추가</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>
