@@ -72,9 +72,11 @@ export class CodeRunner {
    * 코드를 샌드박스에서 실행합니다.
    * @param {string} code - 실행할 JavaScript 코드
    * @param {string} [input=''] - stdin으로 전달할 입력 데이터
+   * @param {Object} [options={}] - 실행 옵션
+   * @param {Object|null} [options.virtualFiles=null] - 가상 파일 시스템 (경로 -> 내용 매핑)
    * @returns {Promise<{success: boolean, stdout: string, stderr: string, error: Object|null, executionTime: number, timedOut: boolean}>}
    */
-  async run(code, input = '') {
+  async run(code, input = '', options = {}) {
     const startTime = performance.now();
 
     // Validate code
@@ -90,9 +92,11 @@ export class CodeRunner {
       };
     }
 
+    const virtualFiles = options.virtualFiles || null;
+
     let timeoutId;
     try {
-      const executePromise = this._execute(code, input);
+      const executePromise = this._execute(code, input, virtualFiles);
       const timeoutPromise = new Promise((_, reject) => {
         timeoutId = setTimeout(() => {
           const err = new Error('Execution timed out');
@@ -156,27 +160,27 @@ export class CodeRunner {
    * Chrome Extension: iframe sandbox + postMessage
    * 테스트(Node.js): new Function() 폴백
    */
-  async _execute(code, input) {
+  async _execute(code, input, virtualFiles) {
     // Chrome Extension 환경 감지
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) {
-      return this._executeWithSandbox(code, input);
+      return this._executeWithSandbox(code, input, virtualFiles);
     }
     // Node.js / 테스트 환경 폴백
-    return this._executeWithFunction(code, input);
+    return this._executeWithFunction(code, input, virtualFiles);
   }
 
   /**
    * iframe sandbox에서 postMessage로 코드를 실행합니다.
    * @MX:NOTE - Manifest V3 CSP 준수, new Function() 대신 sandboxed iframe 사용
    */
-  async _executeWithSandbox(code, input) {
+  async _executeWithSandbox(code, input, virtualFiles) {
     await this._ensureSandbox();
 
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
 
     return new Promise((resolve) => {
       this._pendingRequests.set(id, { resolve });
-      this._sandbox.contentWindow.postMessage({ id, code, input }, '*');
+      this._sandbox.contentWindow.postMessage({ id, code, input, virtualFiles }, '*');
     });
   }
 
@@ -184,7 +188,7 @@ export class CodeRunner {
    * Function constructor를 사용하여 코드를 실행합니다. (테스트 전용 폴백)
    * @MX:WARN - CSP 환경에서는 차단됨, 테스트 환경에서만 사용
    */
-  _executeWithFunction(code, input) {
+  _executeWithFunction(code, input, virtualFiles) {
     return new Promise((resolve, reject) => {
       setTimeout(() => {
         try {
@@ -200,17 +204,44 @@ export class CodeRunner {
             'SharedArrayBuffer', 'importScripts',
           ];
 
+          // @MX:NOTE - require('fs')는 가상 파일시스템 mock을 반환, 다른 모듈은 차단
+          // var를 사용하여 사용자 코드의 const 재선언을 허용
           const wrappedCode = `
             "use strict";
-            const input = ${JSON.stringify(input ?? '')};
-            const require = undefined;
-            const process = undefined;
-            const module = undefined;
-            const exports = undefined;
-            const __filename = undefined;
-            const __dirname = undefined;
-            ${blockedGlobals.map((k) => `const ${k} = undefined;`).join('\n')}
-            ${code}
+            var __stdinData = ${JSON.stringify(input ?? '')};
+            var input = __stdinData;
+            var virtualFiles = ${JSON.stringify(virtualFiles || null)};
+            var require = function(moduleName) {
+              if (moduleName === 'fs') {
+                return {
+                  readFileSync: function(path, encoding) {
+                    if (path === '/dev/stdin' || path === 0) {
+                      return __stdinData;
+                    }
+                    var resolvedPath = path;
+                    if (typeof path === 'string' && (path.startsWith('./') || path.startsWith('../'))) {
+                      resolvedPath = '/' + path.replace(/^\\.\\//, '').replace(/^\\.\\.\\//, '');
+                    }
+                    if (virtualFiles && virtualFiles[resolvedPath]) {
+                      return virtualFiles[resolvedPath];
+                    }
+                    var err = new Error("ENOENT: no such file or directory, '" + path + "'");
+                    err.code = 'ENOENT';
+                    throw err;
+                  }
+                };
+              }
+              throw new Error("Module '" + moduleName + "' is not supported in sandbox");
+            };
+            var process = undefined;
+            var module = undefined;
+            var exports = undefined;
+            var __filename = undefined;
+            var __dirname = undefined;
+            ${blockedGlobals.map((k) => `var ${k} = undefined;`).join('\n')}
+            (function() {
+              ${code}
+            })();
           `;
 
           const fn = new Function('console', wrappedCode);

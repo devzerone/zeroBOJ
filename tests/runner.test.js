@@ -141,8 +141,23 @@ describe('CodeRunner', () => {
       expect(result.stdout).toContain('blocked');
     });
 
-    it('should shadow Node.js globals (require, process)', async () => {
-      const result = await runner.run('try { require("fs"); } catch(e) { console.log("blocked:" + e.message); }');
+    it('should allow require("fs") but block require("http")', async () => {
+      // require('fs') should return a mock object with readFileSync
+      // require('http') should throw "not supported" error
+      const code = `
+        var fs = require("fs");
+        console.log(typeof fs.readFileSync);
+        try { require("http"); } catch(e) { console.log("blocked:" + e.message); }
+      `;
+      const result = await runner.run(code, '');
+
+      expect(result.success).toBe(true);
+      expect(result.stdout).toContain('function');
+      expect(result.stdout).toContain('blocked');
+    });
+
+    it('should shadow process global', async () => {
+      const result = await runner.run('try { process.env; } catch(e) { console.log("blocked:" + e.message); }');
 
       expect(result.success).toBe(true);
       expect(result.stdout).toContain('blocked');
@@ -207,6 +222,58 @@ describe('CodeRunner', () => {
       expect(result.success).toBe(true);
       expect(result.stdout).toContain('1');
       expect(result.stdout).toContain('true');
+    });
+  });
+
+  describe('fs module mocking', () => {
+    it('should support fs.readFileSync("/dev/stdin", "utf-8")', async () => {
+      const code = 'const fs = require("fs"); const input = fs.readFileSync("/dev/stdin", "utf-8"); console.log(input);';
+      const result = await runner.run(code, 'test input data');
+      expect(result.success).toBe(true);
+      expect(result.stdout).toContain('test input data');
+    });
+
+    it('should support fs.readFileSync(0, "utf-8") as stdin', async () => {
+      const code = 'const fs = require("fs"); const data = fs.readFileSync(0, "utf-8"); console.log(data);';
+      const result = await runner.run(code, 'fd0 content');
+      expect(result.success).toBe(true);
+      expect(result.stdout).toContain('fd0 content');
+    });
+
+    it('should return fs object from require("fs")', async () => {
+      const code = 'const fs = require("fs"); console.log(typeof fs.readFileSync);';
+      const result = await runner.run(code, '');
+      expect(result.success).toBe(true);
+      expect(result.stdout).toContain('function');
+    });
+
+    it('should throw for require("http")', async () => {
+      const code = 'const http = require("http");';
+      const result = await runner.run(code, '');
+      expect(result.success).toBe(false);
+      expect(result.error.message).toContain('not supported');
+    });
+
+    it('should keep global input variable working', async () => {
+      const code = 'console.log(input.split("\\n").map(Number));';
+      const result = await runner.run(code, '100\n200\n300');
+      expect(result.success).toBe(true);
+      expect(result.stdout).toContain('100');
+    });
+
+    it('should throw ENOENT for non-existent file', async () => {
+      const code = 'const fs = require("fs"); fs.readFileSync("/nonexistent.txt");';
+      const result = await runner.run(code, '', { virtualFiles: {} });
+      expect(result.success).toBe(false);
+      expect(result.error.message).toContain('ENOENT');
+    });
+
+    it('should read virtual files via fs.readFileSync', async () => {
+      const code = 'const fs = require("fs"); console.log(fs.readFileSync("./data.txt", "utf-8"));';
+      const virtualFiles = { '/data.txt': 'Hello World' };
+      const result = await runner.run(code, '', { virtualFiles });
+      expect(result.success).toBe(true);
+      expect(result.stdout).toContain('Hello World');
     });
   });
 });

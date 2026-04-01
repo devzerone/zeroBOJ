@@ -11,22 +11,26 @@
   'use strict';
 
   // 차단할 전역 객체 목록
-  const blockedGlobals = [
+  var blockedGlobals = [
     'fetch', 'XMLHttpRequest', 'WebSocket', 'Worker',
     'SharedArrayBuffer', 'importScripts', 'chrome',
   ];
 
   window.addEventListener('message', function (event) {
-    const { code, input, id } = event.data;
+    var data = event.data;
+    var code = data.code;
+    var input = data.input;
+    var id = data.id;
+    var virtualFiles = data.virtualFiles || null;
 
     if (!code) {
-      window.parent.postMessage({ id, stdout: '', stderr: '', error: null }, '*');
+      window.parent.postMessage({ id: id, stdout: '', stderr: '', error: null }, '*');
       return;
     }
 
     try {
-      const logs = [];
-      const customConsole = {
+      var logs = [];
+      var customConsole = {
         log: function () {
           var args = Array.prototype.slice.call(arguments);
           logs.push(args.map(String).join(' '));
@@ -41,10 +45,33 @@
         },
       };
 
-      // 보안: 위험한 전역 객체 차단
+      // 보안: 위험한 전역 객체 차단 + fs mock require 지원
       var wrappedCode = '"use strict";\n';
-      wrappedCode += 'var input = ' + JSON.stringify(input || '') + ';\n';
-      wrappedCode += 'var require = undefined;\n';
+      wrappedCode += 'var __stdinData = ' + JSON.stringify(input || '') + ';\n';
+      wrappedCode += 'var input = __stdinData;\n';
+      wrappedCode += 'var virtualFiles = ' + JSON.stringify(virtualFiles) + ';\n';
+      wrappedCode += 'var require = function(moduleName) {\n';
+      wrappedCode += '  if (moduleName === "fs") {\n';
+      wrappedCode += '    return {\n';
+      wrappedCode += '      readFileSync: function(path, encoding) {\n';
+      wrappedCode += '        if (path === "/dev/stdin" || path === 0) {\n';
+      wrappedCode += '          return __stdinData;\n';
+      wrappedCode += '        }\n';
+      wrappedCode += '        var resolvedPath = path;\n';
+      wrappedCode += '        if (typeof path === "string" && (path.startsWith("./") || path.startsWith("../"))) {\n';
+      wrappedCode += '          resolvedPath = "/" + path.replace(/^\\.\\//, "").replace(/^\\.\\.\\//, "");\n';
+      wrappedCode += '        }\n';
+      wrappedCode += '        if (virtualFiles && virtualFiles[resolvedPath]) {\n';
+      wrappedCode += '          return virtualFiles[resolvedPath];\n';
+      wrappedCode += '        }\n';
+      wrappedCode += '        var err = new Error("ENOENT: no such file or directory, \'" + path + "\'");\n';
+      wrappedCode += '        err.code = "ENOENT";\n';
+      wrappedCode += '        throw err;\n';
+      wrappedCode += '      }\n';
+      wrappedCode += '    };\n';
+      wrappedCode += '  }\n';
+      wrappedCode += '  throw new Error("Module \'" + moduleName + "\' is not supported in sandbox");\n';
+      wrappedCode += '};\n';
       wrappedCode += 'var process = undefined;\n';
       wrappedCode += 'var module = undefined;\n';
       wrappedCode += 'var exports = undefined;\n';
@@ -53,7 +80,9 @@
       for (var i = 0; i < blockedGlobals.length; i++) {
         wrappedCode += 'var ' + blockedGlobals[i] + ' = undefined;\n';
       }
+      wrappedCode += '(function() {\n';
       wrappedCode += code;
+      wrappedCode += '\n})();';
 
       var fn = new Function('console', wrappedCode);
       fn(customConsole);
