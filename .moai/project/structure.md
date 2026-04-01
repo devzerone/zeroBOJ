@@ -5,6 +5,8 @@
 ```
 zeroBOJ/
 ├── manifest.json              # Chrome Extension Manifest V3 설정 파일
+├── package.json               # npm 설정 (Vitest 테스트 의존성)
+├── vitest.config.js            # Vitest 테스트 러너 설정
 ├── background/
 │   └── service-worker.js      # 백그라운드 서비스 워커
 ├── content/
@@ -16,7 +18,8 @@ zeroBOJ/
 │   └── sidepanel.css          # 사이드 패널 스타일시트
 ├── editor/
 │   ├── editor.js              # 코드 에디터 모듈
-│   └── runner.js              # JavaScript 코드 실행 엔진
+│   ├── runner.js              # JavaScript 코드 실행 엔진 (sandboxed iframe)
+│   └── sandbox.html           # CSP 우회용 샌드박스 iframe
 ├── shared/
 │   ├── storage.js             # Chrome Storage API 래퍼
 │   └── messages.js            # 메시지 패싱 유틸리티
@@ -25,9 +28,13 @@ zeroBOJ/
 │   ├── icon48.png             # 48x48 확장 프로그램 아이콘
 │   └── icon128.png            # 128x128 확장 프로그램 아이콘
 └── tests/
-    ├── content.test.js         # 콘텐츠 스크립트 테스트
-    ├── extractor.test.js       # 예제 추출기 테스트
-    └── runner.test.js          # 코드 실행 엔진 테스트
+    ├── content.test.js         # 콘텐츠 스크립트 테스트 (10개)
+    ├── extractor.test.js       # 예제 추출기 테스트 (10개)
+    ├── editor.test.js          # 코드 에디터 테스트 (11개)
+    ├── runner.test.js          # 코드 실행 엔진 테스트 (25개)
+    ├── messages.test.js        # 메시지 유틸리티 테스트 (16개)
+    ├── storage.test.js         # 스토리지 테스트 (16개)
+    └── service-worker.test.js  # 서비스 워커 테스트 (9개)
 ```
 
 ---
@@ -63,11 +70,15 @@ zeroBOJ/
   "content_scripts": [
     {
       "matches": ["https://www.acmicpc.net/problem/*"],
-      "js": ["content/content.js", "content/extractor.js"]
+      "js": ["shared/messages.js", "content/extractor.js", "content/content.js"],
+      "run_at": "document_idle"
     }
   ],
   "side_panel": {
     "default_path": "sidepanel/sidepanel.html"
+  },
+  "sandbox": {
+    "pages": ["editor/sandbox.html"]
   },
   "action": {
     "default_icon": {
