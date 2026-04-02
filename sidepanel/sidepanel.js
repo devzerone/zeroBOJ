@@ -1,8 +1,11 @@
-// @MX:NOTE - Side Panel UI: code editor, test case management, and code execution
+// @MX:NOTE - Side Panel UI: CodeMirror 6 editor, file tree, virtual file system, code execution
 
 import { Editor } from '../editor/editor.js';
 import { CodeRunner } from '../editor/runner.js';
 import { MessageTypes, sendMessage, onMessage } from '../shared/messages.js';
+import { VirtualFileSystem } from '../shared/filesystem.js';
+import { FileTree } from '../shared/file-tree.js';
+import { saveVFS, getVFS } from '../shared/storage.js';
 
 class SidePanel {
   constructor() {
@@ -11,66 +14,176 @@ class SidePanel {
     this.testCases = [];
     this.isRunning = false;
     this.maxTestCases = 20;
+    this.vfs = null;
+    this.fileTree = null;
+    this.activeFile = '/main.js';
+    this.problemId = null;
   }
 
   async init() {
-    // Initialize editor
-    const editorContainer = document.querySelector('.editor-area');
-    this.editor = new Editor(editorContainer);
+    const editorContainer = document.getElementById('editor-area') || document.querySelector('.editor-area');
+    this.editor = new Editor(editorContainer, {
+      onRun: () => this.runAllTests(),
+    });
 
-    // Bind events
+    const fileTreeContainer = document.getElementById('file-tree-content');
+    if (fileTreeContainer) {
+      this.fileTree = new FileTree(fileTreeContainer, {
+        onFileSelect: (path) => this.selectFile(path),
+        onFileCreate: (path) => this.createFile(path),
+        onFileDelete: (path) => this.deleteFile(path),
+      });
+
+      const toggleBtn = document.getElementById('file-tree-toggle');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => this.toggleFileTree());
+      }
+
+      const addFileBtn = document.getElementById('file-tree-add');
+      if (addFileBtn) {
+        addFileBtn.addEventListener('click', () => {
+          if (this.fileTree) this.fileTree.showCreateInput();
+        });
+      }
+    }
+
     document.getElementById('run-btn').addEventListener('click', () => this.runAllTests());
     document.getElementById('add-test-case-btn').addEventListener('click', () => this.addTestCase());
 
-    // Keyboard shortcut: Ctrl+Enter or Cmd+Enter to run
-    document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        const activeEl = document.activeElement;
-        if (activeEl?.tagName === 'TEXTAREA') {
-          e.preventDefault();
-          this.runAllTests();
-        }
-      }
-    });
-
-    // Listen for test case updates from service worker
     onMessage(MessageTypes.UPDATE_TEST_CASES, (data) => {
       if (data?.examples) {
         this.loadTestCases(data.examples);
       }
     });
 
-    // Request stored examples from service worker
-    sendMessage({ type: MessageTypes.PANEL_READY }, (response) => {
+    sendMessage({ type: MessageTypes.PANEL_READY }, async (response) => {
       if (response?.examples?.length > 0) {
         this.loadTestCases(response.examples);
       }
       if (response?.problemId) {
         document.getElementById('problem-id').textContent = `#${response.problemId}`;
+        this.problemId = response.problemId;
       }
+      await this.initVFS();
     });
   }
 
-  /**
-   * 예제 데이터를 테스트 케이스로 로드합니다.
-   * @param {Array<{id: number, input: string, output: string}>} examples
-   */
+  async initVFS() {
+    const pid = this.problemId || 'default';
+    this.vfs = new VirtualFileSystem(pid);
+
+    try {
+      const savedData = await getVFS(pid);
+      if (savedData) {
+        const restored = VirtualFileSystem.fromJSON(savedData);
+        if (restored) {
+          this.vfs = restored;
+        }
+      }
+    } catch {
+      // No saved data, use default
+    }
+
+    this.vfs.init();
+    const content = this.vfs.readFile('/main.js');
+    this.editor.setCode(content);
+    this.refreshFileTree();
+  }
+
+  async persistVFS() {
+    if (!this.vfs) return;
+    try {
+      await saveVFS(this.vfs._problemId, this.vfs.toJSON());
+    } catch {
+      // Storage save failed silently
+    }
+  }
+
+  saveCurrentFile() {
+    if (!this.vfs || !this.activeFile) return;
+    try {
+      const code = this.editor.getCode();
+      this.vfs.writeFile(this.activeFile, code);
+      if (this.fileTree) this.fileTree.clearModified(this.activeFile);
+    } catch {
+      // File save failed
+    }
+  }
+
+  selectFile(path) {
+    if (path === this.activeFile) return;
+    if (!this.vfs) return;
+
+    this.saveCurrentFile();
+
+    try {
+      const content = this.vfs.readFile(path);
+      this.activeFile = path;
+      this.editor.setCode(content);
+      this.refreshFileTree();
+    } catch {
+      // File not found
+    }
+  }
+
+  async createFile(path) {
+    if (!this.vfs) return;
+
+    try {
+      if (this.vfs.exists(path)) return;
+      this.vfs.writeFile(path, '');
+      await this.persistVFS();
+      this.refreshFileTree();
+      this.selectFile(path);
+    } catch {
+      // Create failed
+    }
+  }
+
+  async deleteFile(path) {
+    if (!this.vfs) return;
+
+    try {
+      this.vfs.deleteFile(path);
+      await this.persistVFS();
+      this.refreshFileTree();
+      if (this.activeFile === path) {
+        this.selectFile('/main.js');
+      }
+    } catch {
+      // Delete failed
+    }
+  }
+
+  toggleFileTree() {
+    const content = document.getElementById('file-tree-content');
+    const toggleBtn = document.getElementById('file-tree-toggle');
+    if (!content || !toggleBtn) return;
+
+    const isCollapsed = content.style.display === 'none';
+    content.style.display = isCollapsed ? 'block' : 'none';
+    toggleBtn.textContent = isCollapsed ? '\u25BC' : '\u25B6';
+  }
+
+  refreshFileTree() {
+    if (!this.fileTree || !this.vfs) return;
+    const files = [...this.vfs._files.keys()];
+    this.fileTree.updateFiles(files, this.activeFile);
+  }
+
   loadTestCases(examples) {
     this.testCases = examples.map((ex, i) => ({
       id: i + 1,
       input: ex.input ?? '',
       expectedOutput: ex.output ?? '',
       actualOutput: '',
-      status: 'waiting', // waiting | pass | fail
+      status: 'waiting',
       executionTime: null,
       isCustom: false,
     }));
     this.renderTestCases();
   }
 
-  /**
-   * 새 테스트 케이스를 추가합니다.
-   */
   addTestCase() {
     if (this.testCases.length >= this.maxTestCases) {
       alert('테스트 케이스는 최대 20개까지 추가할 수 있습니다.');
@@ -91,39 +204,28 @@ class SidePanel {
     this.renderTestCases();
   }
 
-  /**
-   * 테스트 케이스를 삭제합니다.
-   * @param {number} id - 삭제할 테스트 케이스 ID
-   */
   removeTestCase(id) {
     this.testCases = this.testCases.filter((tc) => tc.id !== id);
     this.renderTestCases();
   }
 
-  /**
-   * 테스트 케이스의 필드를 수정합니다.
-   * @param {number} id - 테스트 케이스 ID
-   * @param {string} field - 수정할 필드명
-   * @param {string} value - 새 값
-   */
   editTestCase(id, field, value) {
     const tc = this.testCases.find((tc) => tc.id === id);
     if (tc) {
       tc[field] = value;
-      // Reset status when editing
       tc.status = 'waiting';
       tc.actualOutput = '';
       tc.executionTime = null;
     }
   }
 
-  /**
-   * 모든 테스트 케이스를 순차적으로 실행합니다.
-   */
   async runAllTests() {
     if (this.isRunning) return;
 
-    const code = this.editor.getCode();
+    this.saveCurrentFile();
+    await this.persistVFS();
+
+    const code = this.vfs ? this.vfs.readFile('/main.js') : this.editor.getCode();
     if (!code || !code.trim()) {
       return;
     }
@@ -133,7 +235,6 @@ class SidePanel {
     runBtn.disabled = true;
     runBtn.textContent = '실행 중...';
 
-    // Reset all test case statuses
     for (const tc of this.testCases) {
       tc.actualOutput = '';
       tc.status = 'waiting';
@@ -141,9 +242,10 @@ class SidePanel {
     }
     this.renderTestCases();
 
-    // Run tests sequentially
+    const virtualFiles = this.vfs ? this.vfs.getAllFiles() : null;
+
     for (const tc of this.testCases) {
-      const result = await this.runner.run(code, tc.input);
+      const result = await this.runner.run(code, tc.input, { virtualFiles });
       tc.actualOutput = result.success ? result.stdout : (result.error?.message ?? '');
       tc.executionTime = result.executionTime;
 
@@ -155,7 +257,7 @@ class SidePanel {
       } else if (tc.expectedOutput) {
         tc.status = this.compareResults(tc.actualOutput, tc.expectedOutput) ? 'pass' : 'fail';
       } else {
-        tc.status = 'waiting'; // No expected output, just show result
+        tc.status = 'waiting';
       }
 
       this.renderTestCases();
@@ -166,21 +268,11 @@ class SidePanel {
     runBtn.textContent = 'Run';
   }
 
-  /**
-   * 실제 출력과 기대 출력을 비교합니다.
-   * 줄 끝 공백과 CRLF/LF 차이는 무시합니다.
-   * @param {string} actual - 실제 출력
-   * @param {string} expected - 기대 출력
-   * @returns {boolean} 일치 여부
-   */
   compareResults(actual, expected) {
     const normalize = (str) => str.trimEnd().replace(/\r\n/g, '\n');
     return normalize(actual) === normalize(expected);
   }
 
-  /**
-   * 테스트 케이스 목록을 렌더링합니다.
-   */
   renderTestCases() {
     const container = document.getElementById('test-cases-area');
 
@@ -197,7 +289,6 @@ class SidePanel {
       container.appendChild(item);
     }
 
-    // Add button at bottom
     const addBtn = document.createElement('button');
     addBtn.className = 'add-btn';
     addBtn.textContent = '+ 테스트 케이스 추가';
@@ -205,17 +296,11 @@ class SidePanel {
     container.appendChild(addBtn);
   }
 
-  /**
-   * 빈 상태 UI를 생성합니다.
-   * @returns {HTMLElement}
-   */
   _createEmptyState() {
     const div = document.createElement('div');
     div.className = 'empty-state';
     div.id = 'empty-state';
-    div.innerHTML = `
-      <p>백준 문제 페이지에서 예제를 불러오거나,<br>테스트 케이스를 직접 추가할 수 있습니다.</p>
-    `;
+    div.innerHTML = '<p>백준 문제 페이지에서 예제를 불러오거나,<br>테스트 케이스를 직접 추가할 수 있습니다.</p>';
     const addBtn = document.createElement('button');
     addBtn.className = 'add-btn';
     addBtn.textContent = '+ 테스트 케이스 추가';
@@ -224,16 +309,10 @@ class SidePanel {
     return div;
   }
 
-  /**
-   * 개별 테스트 케이스 요소를 생성합니다.
-   * @param {Object} tc - 테스트 케이스 데이터
-   * @returns {HTMLElement}
-   */
   _createTestCaseElement(tc) {
     const item = document.createElement('div');
     item.className = 'test-case-item';
 
-    // Status class
     const statusClass = tc.status === 'pass' ? 'status-pass' :
                         tc.status === 'fail' ? 'status-fail' : 'status-waiting';
     const statusText = tc.status === 'pass' ? '통과' :
@@ -260,7 +339,6 @@ class SidePanel {
       </div>
     `;
 
-    // Event listeners
     item.querySelector('.delete-btn').addEventListener('click', () => {
       this.removeTestCase(tc.id);
     });
@@ -275,7 +353,6 @@ class SidePanel {
   }
 }
 
-// Initialize on DOM ready
 document.addEventListener('DOMContentLoaded', () => {
   const panel = new SidePanel();
   panel.init();

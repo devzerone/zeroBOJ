@@ -1,32 +1,42 @@
-// textarea 기반 코드 에디터 모듈
-// 탭 처리, 괄호 자동 닫기, 코드 변경 콜백 제공
+// CodeMirror 6 wrapper editor module
+// Provides the same public interface as the original textarea Editor
+// Internally delegates to CodeMirror 6 EditorView
+
+import { initCodeMirror } from './editor-cm6-entry.js';
 
 export class Editor {
-  constructor(container) {
-    this._textarea =
-      container.querySelector('textarea') ||
-      document.createElement('textarea');
-    if (!container.querySelector('textarea')) {
-      container.appendChild(this._textarea);
-    }
-    this._textarea.setAttribute('autocomplete', 'off');
-    this._textarea.setAttribute('autocorrect', 'off');
-    this._textarea.setAttribute('autocapitalize', 'off');
-    this._textarea.setAttribute('spellcheck', 'false');
+  /**
+   * @param {HTMLElement} container - DOM element to mount the editor into
+   * @param {Object} [options] - Configuration options
+   * @param {Function} [options.onRun] - Callback for Ctrl+Enter / Cmd+Enter
+   */
+  constructor(container, options = {}) {
+    this._container = container;
+    this._view = null;
     this._changeCallbacks = [];
-    this._handleKeydown = this._handleKeydown.bind(this);
-    this._handleChange = this._handleChange.bind(this);
-    this._textarea.addEventListener('keydown', this._handleKeydown);
-    this._textarea.addEventListener('input', this._handleChange);
+    this._onRun = options.onRun || null;
+
+    // Remove existing textarea if present
+    const existingTextarea = container.querySelector('textarea');
+    if (existingTextarea) {
+      existingTextarea.remove();
+    }
+
+    this._view = initCodeMirror(container, {
+      initialCode: '',
+      onChange: (code) => this._handleChange(code),
+      onRun: this._onRun || undefined,
+    });
   }
 
   getCode() {
-    return this._textarea.value;
+    return this._view.state.doc.toString();
   }
 
   setCode(code) {
-    this._textarea.value = code;
-    this._handleChange();
+    this._view.dispatch({
+      changes: { from: 0, to: this._view.state.doc.length, insert: code },
+    });
   }
 
   onCodeChange(callback) {
@@ -34,51 +44,21 @@ export class Editor {
   }
 
   focus() {
-    this._textarea.focus();
+    this._view.focus();
   }
 
   destroy() {
-    this._textarea.removeEventListener('keydown', this._handleKeydown);
-    this._textarea.removeEventListener('input', this._handleChange);
     this._changeCallbacks = [];
-  }
-
-  _handleChange() {
-    const code = this.getCode();
-    this._changeCallbacks.forEach((cb) => cb(code));
-  }
-
-  _handleKeydown(e) {
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      this._insertText('  ');
-    } else if (e.key === '(') {
-      e.preventDefault();
-      this._insertPair('(', ')');
-    } else if (e.key === '{') {
-      e.preventDefault();
-      this._insertPair('{', '}');
-    } else if (e.key === '[') {
-      e.preventDefault();
-      this._insertPair('[', ']');
+    this._onRun = null;
+    if (this._view) {
+      this._view.destroy();
+      this._view = null;
     }
   }
 
-  _insertText(text) {
-    const start = this._textarea.selectionStart;
-    const end = this._textarea.selectionEnd;
-    const value = this._textarea.value;
-    this._textarea.value = value.substring(0, start) + text + value.substring(end);
-    this._textarea.selectionStart = this._textarea.selectionEnd = start + text.length;
-    this._handleChange();
-  }
-
-  _insertPair(open, close) {
-    const start = this._textarea.selectionStart;
-    const end = this._textarea.selectionEnd;
-    const value = this._textarea.value;
-    this._textarea.value = value.substring(0, start) + open + close + value.substring(end);
-    this._textarea.selectionStart = this._textarea.selectionEnd = start + 1;
-    this._handleChange();
+  _handleChange(code) {
+    for (const cb of this._changeCallbacks) {
+      cb(code);
+    }
   }
 }

@@ -192,3 +192,138 @@ body {
   font-size: 12px;
 }
 .add-btn:hover { background: var(--color-border); }
+
+/* File Tree Area */
+.file-tree-area {
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.file-tree-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.file-tree-title {
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.file-tree-actions {
+  display: flex;
+  gap: var(--spacing-xs);
+}
+
+.file-tree-actions button {
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 1px 6px;
+  color: var(--color-text-secondary);
+}
+
+.file-tree-actions button:hover {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.file-tree-content {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  max-height: 150px;
+  overflow-y: auto;
+  transition: max-height 0.2s ease;
+}
+
+.file-tree-content.collapsed {
+  max-height: 0;
+  padding: 0 var(--spacing-sm);
+  overflow: hidden;
+}
+
+.file-tree-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  gap: var(--spacing-xs);
+}
+
+.file-tree-item:hover { background: var(--color-surface); }
+
+.file-tree-item.active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.file-tree-item .file-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-tree-item .file-icon {
+  font-size: 11px;
+  flex-shrink: 0;
+  width: 14px;
+}
+
+.file-tree-item .modified-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  flex-shrink: 0;
+  display: none;
+}
+
+.file-tree-item.modified .modified-dot { display: block; }
+
+.file-tree-item.active .modified-dot { background: #fff; }
+
+.file-tree-item .file-delete {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+  line-height: 1;
+  display: none;
+  flex-shrink: 0;
+}
+
+.file-tree-item:hover .file-delete { display: block; }
+.file-tree-item.active .file-delete { color: #fff; display: block; }
+.file-tree-item .file-delete:hover { color: var(--color-fail); }
+
+.file-tree-new-input {
+  width: 100%;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border: 1px solid var(--color-primary);
+  border-radius: 3px;
+  outline: none;
+  background: var(--color-bg);
+}
+
+/* Editor area adjustment */
+.editor-area {
+  flex: 1;
+  min-height: 200px;
+  overflow: hidden;
+}

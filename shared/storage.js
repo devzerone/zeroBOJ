@@ -57,3 +57,13 @@ export function getSettings() {
 export function saveSettings(settings) {
   return set('settings', settings);
 }
+
+// Get virtual file system data for a problem
+export function getVFS(problemId) {
+  return get(`vfs_${problemId}`);
+}
+
+// Save virtual file system data for a problem
+export function saveVFS(problemId, data) {
+  return set(`vfs_${problemId}`, data);
+}

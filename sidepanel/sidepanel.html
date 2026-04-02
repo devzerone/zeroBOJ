@@ -13,8 +13,19 @@
       <span class="problem-id" id="problem-id"></span>
     </div>
 
-    <div class="editor-area">
-      <textarea id="code-editor" placeholder="// JavaScript 코드를 입력하세요&#10;// Ctrl+Enter (또는 Cmd+Enter) 로 실행"></textarea>
+    <div class="file-tree-area" id="file-tree-area">
+      <div class="file-tree-header">
+        <span class="file-tree-title">Files</span>
+        <div class="file-tree-actions">
+          <button class="file-tree-toggle" id="file-tree-toggle" title="Toggle file tree">▼</button>
+          <button class="file-tree-add" id="file-tree-add" title="New file">+ New</button>
+        </div>
+      </div>
+      <div class="file-tree-content" id="file-tree-content"></div>
+    </div>
+
+    <div class="editor-area" id="editor-area">
+      <!-- CodeMirror 6 mounts here -->
     </div>
 
     <div class="control-bar">
@@ -30,6 +41,7 @@
     </div>
   </div>
 
+  <script src="../dist/editor-bundle.js"></script>
   <script type="module" src="sidepanel.js"></script>
 </body>
 </html>

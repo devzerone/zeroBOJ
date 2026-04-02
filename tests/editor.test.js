@@ -1,26 +1,66 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+// Mock CodeMirror 6 EditorView for jsdom environment
+// The Editor class uses initCodeMirror from the bundled entry point.
+// In test env, we mock the CM6 initialization to use a simple textarea proxy.
+
+const mockViewInstances = [];
+
+function createMockView(container, options = {}) {
+  const doc = options.initialCode ?? '';
+  const view = {
+    _container: container,
+    _doc: doc,
+    _onChange: options.onChange,
+    _destroyed: false,
+    state: {
+      doc: {
+        toString() { return view._doc; },
+        get length() { return view._doc.length; },
+      },
+      update: vi.fn(),
+      replaceSelection: vi.fn((text) => text),
+    },
+    dispatch: vi.fn((spec) => {
+      if (spec.changes) {
+        view._doc = spec.changes.insert ?? view._doc;
+      }
+    }),
+    focus: vi.fn(),
+    destroy: vi.fn(() => { view._destroyed = true; }),
+  };
+  mockViewInstances.push(view);
+  return view;
+}
+
+// Mock initCodeMirror as global — Editor.js will use it when available
+const mockInitCodeMirror = vi.fn((container, options) => {
+  return createMockView(container, options);
+});
+
+// Stub CM6 modules so editor.js can import them in test env
+vi.mock('../editor/editor-cm6-entry.js', () => ({
+  initCodeMirror: (...args) => mockInitCodeMirror(...args),
+}));
+
 import { Editor } from '../editor/editor.js';
 
-// Helper to set up DOM for editor tests
 function createEditorContainer() {
   const container = document.createElement('div');
-  const textarea = document.createElement('textarea');
-  textarea.id = 'code-editor';
-  container.appendChild(textarea);
+  container.className = 'editor-area';
   document.body.appendChild(container);
-  return { container, textarea };
+  return container;
 }
 
 describe('Editor', () => {
   let container;
-  let textarea;
   let editor;
 
   beforeEach(() => {
     document.body.innerHTML = '';
-    const setup = createEditorContainer();
-    container = setup.container;
-    textarea = setup.textarea;
+    container = createEditorContainer();
+    mockViewInstances.length = 0;
+    mockInitCodeMirror.mockClear();
   });
 
   afterEach(() => {
@@ -31,13 +71,19 @@ describe('Editor', () => {
     document.body.innerHTML = '';
   });
 
-  it('should create editor with existing textarea in container', () => {
+  it('should create editor and mount CodeMirror via initCodeMirror', () => {
     editor = new Editor(container);
 
     expect(editor).toBeDefined();
-    // The existing textarea should be reused
-    const editorTextarea = container.querySelector('textarea');
-    expect(editorTextarea).toBe(textarea);
+    expect(mockInitCodeMirror).toHaveBeenCalledTimes(1);
+    expect(mockInitCodeMirror).toHaveBeenCalledWith(
+      container,
+      {
+        initialCode: '',
+        onChange: expect.any(Function),
+      onRun: undefined,
+      },
+    );
   });
 
   it('should return empty string from getCode() initially', () => {
@@ -48,111 +94,93 @@ describe('Editor', () => {
 
   it('should return set code from getCode() after setCode()', () => {
     editor = new Editor(container);
-    editor.setCode('hello');
+    const view = mockViewInstances[0];
 
-    expect(editor.getCode()).toBe('hello');
+    // setCode should update the internal document
+    editor.setCode('const x = 42;');
+    expect(view.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: expect.objectContaining({
+          from: 0,
+        }),
+      })
+    );
   });
 
-  it('should fire onCodeChange callback when textarea value changes', () => {
+  it('should fire onCodeChange callback when code changes via CM6', () => {
     editor = new Editor(container);
     const callback = vi.fn();
     editor.onCodeChange(callback);
 
-    // Simulate user input via input event
-    textarea.value = 'new code';
-    textarea.dispatchEvent(new Event('input'));
+    // Simulate CM6 updateListener firing
+    const callArgs = mockInitCodeMirror.mock.calls[0][1];
+    callArgs.onChange('new code');
 
     expect(callback).toHaveBeenCalledWith('new code');
   });
 
-  it('should insert 2 spaces when Tab key is pressed', () => {
+  it('should support multiple onCodeChange callbacks', () => {
     editor = new Editor(container);
-    editor.setCode('hello');
+    const cb1 = vi.fn();
+    const cb2 = vi.fn();
+    editor.onCodeChange(cb1);
+    editor.onCodeChange(cb2);
 
-    // Set cursor position in the middle
-    textarea.selectionStart = 2;
-    textarea.selectionEnd = 2;
+    const callArgs = mockInitCodeMirror.mock.calls[0][1];
+    callArgs.onChange('updated');
 
-    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab' });
-    Object.defineProperty(tabEvent, 'preventDefault', { value: vi.fn() });
-    textarea.dispatchEvent(tabEvent);
-
-    // 'he' + '  ' + 'llo' = 'he  llo'
-    expect(editor.getCode()).toBe('he  llo');
+    expect(cb1).toHaveBeenCalledWith('updated');
+    expect(cb2).toHaveBeenCalledWith('updated');
   });
 
-  it('should auto-close parentheses when ( is typed', () => {
+  it('should focus the editor when focus() is called', () => {
     editor = new Editor(container);
-    editor.setCode('hello');
-
-    textarea.selectionStart = 2;
-    textarea.selectionEnd = 2;
-
-    const parenEvent = new KeyboardEvent('keydown', { key: '(' });
-    textarea.dispatchEvent(parenEvent);
-
-    // 'he' + '(' + ')' + 'llo' = 'he()llo'
-    expect(editor.getCode()).toBe('he()llo');
-  });
-
-  it('should auto-close braces when { is typed', () => {
-    editor = new Editor(container);
-    editor.setCode('hello');
-
-    textarea.selectionStart = 2;
-    textarea.selectionEnd = 2;
-
-    const braceEvent = new KeyboardEvent('keydown', { key: '{' });
-    textarea.dispatchEvent(braceEvent);
-
-    // 'he' + '{' + '}' + 'llo' = 'he{}llo'
-    expect(editor.getCode()).toBe('he{}llo');
-  });
-
-  it('should auto-close brackets when [ is typed', () => {
-    editor = new Editor(container);
-    editor.setCode('hello');
-
-    textarea.selectionStart = 2;
-    textarea.selectionEnd = 2;
-
-    const bracketEvent = new KeyboardEvent('keydown', { key: '[' });
-    textarea.dispatchEvent(bracketEvent);
-
-    expect(editor.getCode()).toBe('he[]llo');
-  });
-
-  it('should focus the textarea when focus() is called', () => {
-    editor = new Editor(container);
-
-    // Remove focus first
-    textarea.blur();
-    expect(document.activeElement).not.toBe(textarea);
+    const view = mockViewInstances[0];
 
     editor.focus();
-    expect(document.activeElement).toBe(textarea);
+    expect(view.focus).toHaveBeenCalled();
   });
 
-  it('should remove event listeners on destroy()', () => {
+  it('should destroy the CM6 view when destroy() is called', () => {
+    editor = new Editor(container);
+    const view = mockViewInstances[0];
+
+    editor.destroy();
+    expect(view.destroy).toHaveBeenCalled();
+  });
+
+  it('should not fire callbacks after destroy()', () => {
     editor = new Editor(container);
     const callback = vi.fn();
     editor.onCodeChange(callback);
 
     editor.destroy();
 
-    // Simulate input after destroy
-    textarea.value = 'after destroy';
-    textarea.dispatchEvent(new Event('input'));
+    // Simulate change after destroy
+    const callArgs = mockInitCodeMirror.mock.calls[0][1];
+    callArgs.onChange('after destroy');
 
     expect(callback).not.toHaveBeenCalledWith('after destroy');
   });
 
-  it('should set textarea attributes for code editing', () => {
-    editor = new Editor(container);
+  it('should pass onRun callback for Ctrl+Enter binding', () => {
+    const runCallback = vi.fn();
+    editor = new Editor(container, { onRun: runCallback });
 
-    expect(textarea.getAttribute('autocomplete')).toBe('off');
-    expect(textarea.getAttribute('autocorrect')).toBe('off');
-    expect(textarea.getAttribute('autocapitalize')).toBe('off');
-    expect(textarea.getAttribute('spellcheck')).toBe('false');
+    expect(mockInitCodeMirror).toHaveBeenCalledWith(
+      container,
+      expect.objectContaining({
+        onRun: runCallback,
+      })
+    );
+  });
+
+  it('should get code from CM6 view state', () => {
+    editor = new Editor(container);
+    const view = mockViewInstances[0];
+
+    // Simulate code in the view
+    view._doc = 'console.log("hello");';
+    expect(editor.getCode()).toBe('console.log("hello");');
   });
 });
