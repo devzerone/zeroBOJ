@@ -1,0 +1,324 @@
+@import "tailwindcss/theme" layer(theme);
+
+/* ===== VS Code Dark Theme Design Tokens ===== */
+@theme {
+  --color-bg: #1e1e1e;
+  --color-surface: #252526;
+  --color-border: #3c3c3c;
+  --color-text: #cccccc;
+  --color-text-secondary: #808080;
+  --color-primary: #007acc;
+  --color-primary-hover: #005a9e;
+  --color-pass: #4caf50;
+  --color-pass-bg: #1b3e1e;
+  --color-fail: #f44336;
+  --color-fail-bg: #3a1515;
+  --color-waiting: #9e9e9e;
+  --color-waiting-bg: #2d2d2d;
+  --color-run: #2ea043;
+  --color-run-hover: #238636;
+  --font-mono: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 12px;
+  --spacing-lg: 16px;
+}
+
+/* ===== Base ===== */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  min-width: 300px;
+}
+
+/* ===== App Layout ===== */
+.app-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--color-bg);
+}
+
+/* ===== Header ===== */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.header h1 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.header .problem-id {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+/* ===== IDE Main Area ===== */
+.ide-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ===== File Tree ===== */
+.file-tree-area {
+  width: 160px;
+  min-width: 120px;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.file-tree-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.file-tree-toggle-btn {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 10px;
+}
+.file-tree-toggle-btn:hover { color: var(--color-text); }
+.file-tree-new-btn {
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  color: var(--color-primary);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 1px 6px;
+}
+.file-tree-new-btn:hover { background: var(--color-border); }
+
+.file-tree-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.file-tree-node {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-text);
+  gap: 4px;
+  border-radius: 3px;
+}
+.file-tree-node:hover { background: rgba(255,255,255,0.05); }
+.file-tree-node.active {
+  background: var(--color-primary);
+  color: #fff;
+}
+.file-tree-node-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.modified-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  flex-shrink: 0;
+  display: none;
+}
+.modified-dot.visible { display: block; }
+.file-tree-node.active .modified-dot { background: #fff; }
+
+.file-delete {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+  line-height: 1;
+  display: none;
+}
+.file-tree-node:hover .file-delete { display: block; }
+.file-tree-node.active .file-delete { color: #fff; display: block; }
+.file-delete:hover { color: var(--color-fail) !important; }
+
+.file-tree-new-input {
+  width: calc(100% - 16px);
+  margin: 2px 8px;
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  border: 1px solid var(--color-primary);
+  border-radius: 3px;
+  outline: none;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* ===== Editor Pane ===== */
+.ide-editor-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ===== Control Bar ===== */
+.control-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.run-btn {
+  padding: 6px 14px;
+  background: var(--color-run);
+  color: #fff;
+  border: none;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.run-btn:hover { background: var(--color-run-hover); }
+.run-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.shortcut-hint {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+/* ===== Bottom Panel (Test Cases) ===== */
+.ide-bottom {
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+/* ===== Test Cases ===== */
+.test-cases-area {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+.test-case-item {
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 6px;
+  background: var(--color-bg);
+}
+.test-case-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 8px;
+  background: var(--color-surface);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--color-text);
+}
+.status-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+.status-pass { background: var(--color-pass-bg); color: var(--color-pass); }
+.status-fail { background: var(--color-fail-bg); color: var(--color-fail); }
+.status-waiting { background: var(--color-waiting-bg); color: var(--color-waiting); }
+
+.test-case-body {
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.test-case-body label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+}
+.test-case-body textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  resize: vertical;
+  min-height: 36px;
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+.result-output {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 4px;
+  background: var(--color-bg);
+  border-radius: 3px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--color-text);
+}
+.execution-time {
+  font-size: 10px;
+  color: var(--color-text-secondary);
+  text-align: right;
+}
+.delete-btn {
+  background: none;
+  border: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+}
+.delete-btn:hover { color: var(--color-fail); }
+
+/* ===== Empty State ===== */
+.empty-state {
+  text-align: center;
+  padding: 12px;
+  color: var(--color-text-secondary);
+}
+.empty-state p { margin-bottom: 8px; font-size: 12px; }
+.add-btn {
+  padding: 6px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--color-text);
+}
+.add-btn:hover { background: var(--color-border); }

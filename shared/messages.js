@@ -43,13 +43,15 @@ function onMessage(type, callback) {
   });
 }
 
-// ES module exports for side panel and tests
-export { MessageTypes, sendMessage, onMessage };
-
-// Export to global scope for content scripts (IIFE context)
+// Export to global scope for content scripts and side panel
 if (typeof window !== 'undefined') {
   window.zeroBOJ = window.zeroBOJ || {};
   window.zeroBOJ.MessageTypes = MessageTypes;
   window.zeroBOJ.sendMessage = sendMessage;
   window.zeroBOJ.onMessage = onMessage;
+}
+
+// CommonJS for test environments
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { MessageTypes, sendMessage, onMessage };
 }
